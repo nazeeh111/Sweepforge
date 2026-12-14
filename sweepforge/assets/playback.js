@@ -61,7 +61,8 @@ function draw(angle=Number(slider.value)*Math.PI/180) {
   cx.lineCap='round';
   for(const name of controls){
    const color=req.components==='tool'?'#91a4ae88':name===witness?.component?'#f8ce84':'#eae1cb';
-   line([f[name[0]],f[name[1]]],color,Math.max(1,2*req.linkRadiusMm*scale));
+   const width=req.components==='tool'||!req.linkRadiusMm?1:2*req.linkRadiusMm*scale;
+   line([f[name[0]],f[name[1]]],color,width);
   }
   for(const key of ['A','B','C','D'])disk(f[key],3/scale,'#111b27');
   if(req.toolRadiusMm)disk(f.P,req.toolRadiusMm,'#7febc599','#7febc5');

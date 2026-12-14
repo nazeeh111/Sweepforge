@@ -21,7 +21,9 @@ nominal tool inside the forbidden disk. [Follow the real edit, native export and
 
 **[Open the no-install frozen demo](https://nazeeh111.github.io/Sweepforge/)** to explore a real exported mechanism and saved collision evidence. The full fitting and interval checker run in the local workshop below.
 
-Python 3.12 or later. From this repository:
+Use Python 3.12 or later and **install the current source** for the
+Studio budget control and the witness and obstacle controls in new ZIP
+exports. From a checkout of this branch, run
 
 ```sh
 python3 -m venv .venv
@@ -30,11 +32,25 @@ python -m pip install -r requirements.lock .
 sweepforge studio
 ```
 
-Open **http://127.0.0.1:6381/**. The [released wheel](https://github.com/nazeeh111/Sweepforge/releases/latest) can also be installed with `python -m pip install /path/to/sweepforge-0.1.1-py3-none-any.whl`. Dependency installation needs a package source or a local wheel cache; calculations use no network.
+Open **http://127.0.0.1:6381/**. Dependency installation needs a package
+source or a local wheel cache. Calculations use no network. The
+[historical v0.1.1 download](https://github.com/nazeeh111/Sweepforge/releases/tag/v0.1.1)
+predates these controls. Use the source install above and export again
+to inspect a previous design with the current viewer.
 
 Start with **Sculpted loop**. Drag a cyan target point, then **Fit mechanism**. Add an obstacle or edit bar radius and dimension tolerance, then **Check current dimensions**. Dimension edits invalidate the previous result. Export recomputes from the frozen inputs and never accepts a client-supplied verdict.
 
 The **Between 64 frames** example is an intentional counterexample: 64 nominal tool-point samples miss a 1 mm disk, but an interval check finds a collision between them. This diagnostic example explicitly excludes bars. The ordinary full-body mode checks six capsule-shaped bars and the tool.
+
+A zero gap at a sampled frame means **contact**. A negative sampled gap
+means overlap at that frame. Only an interval witness confirms a
+collision. The Studio draws the six checked bars at their nominal
+radius, including fixed AD. Dashed guide links are excluded in
+**Tool only** mode. The cross identifies the tool center.
+
+If a check uses up its work units, increase **Interval budget** and
+choose **Check current dimensions** again. This leaves the geometry and
+tolerances unchanged. An unresolved result at 8,000 units is still open.
 
 ### Inspect a collision without running a fit
 

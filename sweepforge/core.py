@@ -215,8 +215,8 @@ def _nominal_scan(req, design):
             gap = np.linalg.norm(closest-center, axis=1) - obstacle['radius'] - req['clearanceMm'] - req[key]
             minimum = min(minimum, float(gap[::2].min()))
             frame = int(np.argmin(gap))
-            # Keep a stable first choice for numerical ties. There is no
-            # clearance threshold here and no verdict depends on this sample.
+            # A first probe needs more than 1e-9 mm of penetration. Keep
+            # the current choice for numerical ties. Only intervals decide.
             if gap[frame] < best_gap - 1e-9:
                 candidate, best_gap = (frame, part, index), float(gap[frame])
     return {**baseline, 'minimumGapMm':minimum, 'intersects':minimum <= 0}, candidate

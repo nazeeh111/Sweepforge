@@ -128,6 +128,35 @@ class WitnessSearch(unittest.TestCase):
                 self.confirm(r, design, result)
                 self.assertEqual(result['witness']['obstacle'], 1)
 
+    def test_ground_capsule_and_point_only_scope(self):
+        design = {'groundMm':80, 'z':[22,72,66,85,30,0,0,0,0]}
+        r = req(clearanceMm=0, linkRadiusMm=5, toolRadiusMm=0, dimensionToleranceMm=0,
+                obstacles=[{'x':40, 'y':-4, 'radius':.5}])
+        all_parts = self.c.analyze({'request':r, 'design':design}, fit=False)
+        self.confirm(r, design, all_parts['report'])
+        self.assertEqual(all_parts['baseline']['minimumGapMm'], -1.5)
+        self.assertEqual(all_parts['report']['witness']['component'], 'AD')
+        r['components'] = 'tool'
+        point = self.c.analyze({'request':r, 'design':design}, fit=False)
+        self.assertGreater(point['baseline']['minimumGapMm'], 0)
+        self.assertEqual(point['report']['state'], 'clear_under_model')
+        self.assertFalse(point['report']['witness'])
+
+    def test_probe_selection_at_the_1e_minus_9_mm_margin(self):
+        design = {'groundMm':80, 'z':[22,72,66,85,30,0,0,0,0]}
+        for depth, expected in [(0, 0), (5e-10, 0), (2e-9, 1)]:
+            r = req(clearanceMm=0, linkRadiusMm=0, toolRadiusMm=0, dimensionToleranceMm=0,
+                    budget=2, obstacles=[{'x':40, 'y':depth-1, 'radius':1}])
+            with self.subTest(depth=depth):
+                result = self.c.analyze({'request':r, 'design':design}, fit=False)
+                self.assertAlmostEqual(result['baseline']['minimumGapMm'], -depth, places=14)
+                self.assertEqual(result['report']['probeCells'], expected)
+                if expected:
+                    self.confirm(r, design, result['report'])
+                else:
+                    self.assertEqual(result['report']['state'], 'unresolved')
+                    self.assertIsNone(result['report']['witness'])
+
     def test_sample_or_budget_cannot_issue_a_verdict(self):
         r, d = self.case['request'], self.case['design']
         r['budget'] = 1

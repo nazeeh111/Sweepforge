@@ -1,6 +1,6 @@
 import {pose,resample} from './geometry.js';
 const $ = id => document.getElementById(id);
-const fields = ['pathToleranceMm','linkRadiusMm','toolRadiusMm','clearanceMm','dimensionToleranceMm'];
+const fields = ['pathToleranceMm','linkRadiusMm','toolRadiusMm','clearanceMm','dimensionToleranceMm','budget'];
 const names = ['r','p','q','u','v','phase','yaw','ox','oy'];
 const state = {request:null,design:null,result:null,revision:0,current:false,busy:false,mode:'edit',phase:0,playing:!matchMedia('(prefers-reduced-motion: reduce)').matches,view:null,drag:null,stroke:[],examples:[]};
 const canvas = $('stage'), ctx = canvas.getContext('2d');
@@ -10,8 +10,9 @@ function clone(value){return structuredClone(value);}
 function notice(message){$('notice').textContent=message;$('notice').hidden=!message;}
 function number(input){
   const raw=input.value.trim(),value=Number(raw);
-  const ok=raw!==''&&Number.isFinite(value)&&(!input.hasAttribute('min')||value>=Number(input.min))&&(!input.hasAttribute('max')||value<=Number(input.max));
+  const ok=raw!==''&&Number.isFinite(value)&&(input.id!=='budget'||(Number.isInteger(value)&&value>=1&&value<=8000))&&(!input.hasAttribute('min')||value>=Number(input.min))&&(!input.hasAttribute('max')||value<=Number(input.max));
   input.classList.toggle('invalid',!ok);
+  if(!ok&&input.id==='budget')throw new Error('Enter a whole interval budget from 1 to 8,000.');
   if(!ok)throw new Error('Enter a valid value for '+(input.dataset.name||input.id||'this field')+'.');
   return value;
 }
@@ -65,15 +66,24 @@ function dimensionInputs(){
     label.append(input);$('dimensions').append(label);
   });
 }
-function controls(){fields.forEach(k=>$(k).value=state.request[k]);$('components').value=state.request.components;obstacles();dimensionInputs();}
+function showScope(){
+  $('shapeScope').textContent=state.request.components==='all'
+    ? 'Six bars, including fixed AD, and the tool are checked. The cross marks the tool center.'
+    : 'Tool only. Dashed links, including AD, are excluded. The cross marks the tool center.';
+}
+function controls(){fields.forEach(k=>$(k).value=state.request[k]);$('components').value=state.request.components;showScope();obstacles();dimensionInputs();}
 function fitView(){
   const points=state.request?.target?.slice()||[];
   if(state.design)for(let i=0;i<181;i++){const p=pose(state.design.z,i*2*Math.PI/181);if(p)points.push(...Object.values(p));}
-  for(const o of state.request?.obstacles||[])points.push([o.x-o.radius,o.y-o.radius],[o.x+o.radius,o.y+o.radius]);
+  for(const o of state.request?.obstacles||[]){
+    const reach=o.radius+state.request.clearanceMm;
+    points.push([o.x-reach,o.y-reach],[o.x+reach,o.y+reach]);
+  }
   if(!points.length)return;
   const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
   const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
-  state.view={x:(x0+x1)/2,y:(y0+y1)/2,width:Math.max(100,x1-x0+35),height:Math.max(100,y1-y0+35)};
+  const margin=Math.max(17.5, state.request.toolRadiusMm+4, state.request.linkRadiusMm+4);
+  state.view={x:(x0+x1)/2,y:(y0+y1)/2,width:Math.max(100,x1-x0+2*margin),height:Math.max(100,y1-y0+2*margin)};
 }
 function view(){
   if(!state.view)fitView();
@@ -93,13 +103,27 @@ function draw(){
   for(let y=origin[1]%spacing;y<h;y+=spacing){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke();}
   function line(points,color,width=1,dash=[]){if(!points?.length)return;ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dash);ctx.beginPath();points.forEach((p,i)=>{const a=s(p);i?ctx.lineTo(...a):ctx.moveTo(...a)});ctx.stroke();ctx.setLineDash([]);}
   function circle(p,r,fill,stroke){const a=s(p);ctx.beginPath();ctx.arc(...a,r*v.scale,0,Math.PI*2);if(fill){ctx.fillStyle=fill;ctx.fill();}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=1.3;ctx.stroke();}}
+  const includeBars=state.request.components==='all';
+  const diameter=2*state.request.linkRadiusMm*v.scale;
+  function bar(start,end,color){
+    // A positive radius is a capsule at the same scale as the obstacle.
+    // Excluded bars and zero-radius links use construction lines only.
+    ctx.lineCap='round';
+    if(!includeBars)line([start,end],'#7e8b8980',1,[4,4]);
+    else if(diameter>0){
+      ctx.globalAlpha=.75;
+      line([start,end],color,diameter);
+      ctx.globalAlpha=1;
+    }else line([start,end],color,1);
+    ctx.lineCap='butt';
+  }
   const trajectory=[];
   if(state.design){
     for(let i=0;i<=256;i++){const p=pose(state.design.z,i*2*Math.PI/256);if(p)trajectory.push(p.P);}
     if($('sweep').checked){
       for(let i=0;i<64;i++){const p=pose(state.design.z,i*2*Math.PI/64);if(!p)continue;
         const pairs=state.request.components==='all'?[['A','B'],['B','C'],['C','D'],['B','P'],['C','P']]:[];
-        for(const [a,b]of pairs)line([p[a],p[b]],'#c3d4c41e',Math.max(1,state.request.linkRadiusMm*2*v.scale));
+        for(const [a,b]of pairs)bar(p[a],p[b],'#c3d4c41e');
         circle(p.P,Math.max(state.request.toolRadiusMm,.35),'#dba07924');
       }
     }
@@ -112,13 +136,23 @@ function draw(){
   if(state.design){
     const p=pose(state.design.z,state.phase*Math.PI/180);
     if(p){
-      line([p.A,p.D],'#74877b',4,[4,4]);
-      line([p.A,p.B],'#526d65',Math.max(3,2*state.request.linkRadiusMm*v.scale));line([p.C,p.D],'#526d65',Math.max(3,2*state.request.linkRadiusMm*v.scale));
-      for(const [a,b]of [['B','C'],['B','P'],['C','P']])line([p[a],p[b]],'#c77549',Math.max(3,2*state.request.linkRadiusMm*v.scale));
+      bar(p.A,p.D,'#74877b');
+      bar(p.A,p.B,'#526d65');
+      bar(p.C,p.D,'#526d65');
+      for(const [a,b]of [['B','C'],['B','P'],['C','P']])bar(p[a],p[b],'#c77549');
       for(const k of ['A','B','C','D']){circle(p[k],2.1,'#fbfcf8','#526d65');const a=s(p[k]);ctx.font='10px ui-monospace,monospace';ctx.fillStyle='#526d65';ctx.fillText(k,a[0]+8,a[1]+4);}
-      if(state.request.toolRadiusMm)circle(p.P,state.request.toolRadiusMm,'#c7754966','#9b4b2c');circle(p.P,4/v.scale,'#b35425','#74341c');const a=s(p.P);ctx.fillStyle='#a35832';ctx.font='10px ui-monospace,monospace';ctx.fillText('TOOL',a[0]+8,a[1]+4);
+      const radius=state.request.toolRadiusMm;
+      if(radius)circle(p.P,radius,'#c7754966','#9b4b2c');
+      const a=s(p.P);
+      ctx.strokeStyle='#74341c';ctx.lineWidth=1.5;ctx.beginPath();
+      ctx.moveTo(a[0]-4,a[1]);ctx.lineTo(a[0]+4,a[1]);
+      ctx.moveTo(a[0],a[1]-4);ctx.lineTo(a[0],a[1]+4);ctx.stroke();
+      ctx.fillStyle='#874229';ctx.font='11px ui-monospace,monospace';
+      ctx.fillText(radius?'TOOL':'POINT TOOL',a[0]+8,a[1]+4);
     } else {ctx.fillStyle='#ab413b';ctx.font='13px sans-serif';ctx.fillText('These dimensions do not close at this phase.',20,25);}
   }
+  // Keep the actual obstacle perimeter visible even when a wide bar covers it.
+  for(const o of state.request.obstacles)circle([o.x,o.y],o.radius,null,'#973b29');
   if(state.stroke.length)line(state.stroke,'#137f89',3);
 }
 function renderResult(result){
@@ -134,14 +168,25 @@ function renderResult(result){
     const part=witness.component==='tool'?'Tool':'Bar '+witness.component;
     $('resultText').textContent=`${part} · obstacle ${witness.obstacle+1}. Nominal overlap confirmed from ${lo} to ${hi} rad. Other tolerance combinations may differ.`;
   }else if(status==='unresolved'&&report.remainingCells){
-    $('resultText').textContent+=` · ${report.work}/${report.budget} work units. ${report.remainingCells} sectors remain. Inspect the tolerance and obstacle positions before rechecking.`;
+    const remaining=report.remainingCells===1?'1 sector remains':`${report.remainingCells} sectors remain`;
+    $('resultText').textContent+=`. ${report.work}/${report.budget} work units. ${remaining}. `;
+    if(report.work>=report.budget){
+      $('resultText').textContent+=report.budget<8000
+        ? 'Raise Interval budget (up to 8,000), then select Check current dimensions. Keep the geometry and tolerances unchanged.'
+        : 'The 8,000-unit limit is reached. This design remains unresolved. A change to a tolerance or obstacle defines a different check.';
+    }else{
+      $('resultText').textContent+='Inspect the reported enclosure limits. No separation is established.';
+    }
   }
   $('metrics').replaceChildren();
   const max=result.fit?.maxErrorMm;
   for(const [label,value]of [['PATH MAX ERROR',typeof max==='number'?max.toFixed(3)+' mm':'—'],['INTERVAL CELLS',String(report.cells??'—')]]){const d=document.createElement('div'),b=document.createElement('b');b.textContent=value;d.append(b,document.createTextNode(label));$('metrics').append(d);}
   if(result.baseline?.minimumGapMm!==null&&typeof result.baseline?.minimumGapMm==='number'){
     const d=document.createElement('div'),b=document.createElement('b');d.className='baseline';
-    b.textContent=(result.baseline.intersects?'Overlap':'Misses')+' · '+result.baseline.minimumGapMm.toFixed(3)+' mm';
+    const gap=result.baseline.minimumGapMm;
+    const relation=gap<0?'Overlap':gap===0?'Contact':'Misses';
+    const size=gap!==0&&Math.abs(gap)<.001?gap.toExponential(2):gap.toFixed(3);
+    b.textContent=relation+' · '+size+' mm';
     d.append(b,document.createTextNode('64 NOMINAL FRAMES · SAMPLED GAP'));
     $('metrics').append(d);
   }
@@ -198,7 +243,7 @@ canvas.addEventListener('pointerup',endStroke);canvas.addEventListener('pointerc
 $('editMode').onclick=()=>setMode('edit');$('drawMode').onclick=()=>setMode('draw');$('obstacleMode').onclick=()=>setMode('obstacle');$('addObstacle').onclick=()=>{setMode('obstacle');canvas.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});canvas.focus();};
 $('resetView').onclick=fitView;$('play').onclick=()=>{state.playing=!state.playing;$('play').textContent=state.playing?'Ⅱ':'▶';$('play').setAttribute('aria-label',state.playing?'Pause animation':'Play animation');};
 $('phase').oninput=()=>{state.phase=Number($('phase').value);state.playing=false;$('play').textContent='▶';$('play').setAttribute('aria-label','Play animation');$('phaseValue').textContent=state.phase.toFixed(1)+'°';};
-fields.forEach(k=>$(k).addEventListener('input',()=>{invalidate();try{state.request[k]=number($(k));}catch{}}));$('components').onchange=()=>{state.request.components=$('components').value;invalidate();};
+fields.forEach(k=>$(k).addEventListener('input',()=>{invalidate();try{state.request[k]=number($(k));}catch{}}));$('components').onchange=()=>{state.request.components=$('components').value;showScope();invalidate();};
 $('solve').onclick=()=>operation('solve');$('check').onclick=()=>operation('check');$('export').onclick=exportDesign;
 $('witness').onclick=()=>{const w=state.result?.report.witness;if(!w||!state.current)return;state.phase=(w.angleRad??(w.angleInterval?.reduce((a,b)=>a+b,0)/2)??0)*180/Math.PI;state.playing=false;$('phase').value=state.phase;$('phaseValue').textContent=state.phase.toFixed(8)+'°';$('play').textContent='▶';$('play').setAttribute('aria-label','Play animation');canvas.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});};
 $('saveRequest').onclick=()=>{try{download(JSON.stringify(request(),null,2)+'\n','sweepforge-request.json','application/json');}catch(e){notice(e.message);}};

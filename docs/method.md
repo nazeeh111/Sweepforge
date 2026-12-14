@@ -33,9 +33,13 @@ genuine overlap elsewhere.
 
 The checker evaluates 128 nominal phases. The even indices remain the
 original **64-frame** comparison. The midpoints are additional hints.
-If a sample has negative gap, the checker tries the deepest sampled
-candidate. It starts at half the spacing on each side and halves that
-width up to 17 times. At phase zero the interval starts at zero. A
+The candidate gap starts at zero. For each obstacle and component,
+the deepest sample replaces the current candidate only when its gap is
+more than `1e-9` mm smaller. This includes the first candidate. For
+example, a gap of −5 × 10⁻¹⁰ mm does not start a probe and −2 × 10⁻⁹ mm
+does. The margin breaks numerical ties during search. It never decides
+clearance. The probe starts at half the spacing on each side and halves
+that width up to 17 times. At phase zero the interval starts at zero. A
 candidate is useful only if an outward interval enclosure proves
 strict interior overlap throughout the returned angular interval.
 Each interval pose and distance evaluation spends one work unit.
