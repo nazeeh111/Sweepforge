@@ -69,4 +69,73 @@ class CoreControls(unittest.TestCase):
  def test_analyze(self):
   r=self.c.analyze({'request':req(),'design':D},fit=False);self.assertEqual(len(r['path']),512);self.assertEqual(len(r['poses']),181);self.assertEqual(set(r['poses'][0]),{'angleRad','A','B','C','D','P'});self.assertIn(r['fit']['status'],('within_tolerance','approximate'))
   with self.assertRaises(ValueError):self.c.analyze({'request':req(),'design':D,'result':'fake'},fit=False)
+
+class WitnessSearch(unittest.TestCase):
+    def setUp(self):
+        self.c = importlib.import_module('sweepforge.core')
+        from sweepforge.presets import examples
+        self.case = examples()[1]
+
+    def confirm(self, request, design, result):
+        self.assertEqual(result['state'], 'collision')
+        self.assertLessEqual(result['work'], request['budget'])
+        w = result['witness']
+        circle = request['obstacles'][w['obstacle']]
+        center = np.array([circle['x'], circle['y']])
+        a, b = 'PP' if w['component'] == 'tool' else w['component']
+        body = request['toolRadiusMm' if a == 'P' else 'linkRadiusMm']
+        radius = circle['radius'] + body + request['clearanceMm']
+        lo, hi = w['angleInterval']
+        self.assertTrue(0 <= lo < w['angleRad'] < hi <= math.tau)
+        self.assertLess(w['distanceSquaredUpperMm2'], w['expandedRadiusSquaredLowerMm2'])
+        for theta in np.linspace(lo, hi, 17):
+            pose = scalar(design, float(theta))
+            start = np.array(pose[a])
+            delta = np.array(pose[b]) - start
+            t = 0 if a == b else np.clip(np.dot(center-start, delta) / np.dot(delta, delta), 0, 1)
+            distance = np.linalg.norm(start + t*delta - center)
+            self.assertLess(distance, radius)
+            self.assertLessEqual(distance**2, w['distanceSquaredUpperMm2'] + 1e-10)
+
+    def test_dimensional_box_preserves_strict_nominal_witness(self):
+        for tolerance in (0, .05, .2, 1, 2):
+            with self.subTest(tolerance=tolerance):
+                r, d = self.case['request'], self.case['design']
+                r.update(dimensionToleranceMm=tolerance, budget=40)
+                result = self.c.analyze({'request':r, 'design':d}, fit=False)
+                self.assertFalse(result['baseline']['intersects'])
+                self.assertAlmostEqual(result['baseline']['minimumGapMm'], .748815323177445)
+                self.confirm(r, d, result['report'])
+                self.assertGreater(result['report']['probeCells'], 0)
+
+    def test_zero_sample_hits_still_need_continuous_checks(self):
+        r, d = self.case['request'], self.case['design']
+        point = scalar(d, 53.25*math.tau/64)['P']
+        self.assertGreater(min(math.dist(point, scalar(d, i*math.tau/128)['P']) for i in range(128)), .8)
+        r['obstacles'] = [{'x':point[0], 'y':point[1], 'radius':.01}]
+        result = self.c.check(r, d)
+        self.confirm(r, d, result)
+        self.assertEqual(result['probeCells'], 0)
+
+    def test_tolerance_overlap_does_not_hide_another_collision(self):
+        design = {'groundMm':80, 'z':[22,72,66,85,30,0,0,0,0]}
+        for theta in (math.pi, .5):
+            with self.subTest(theta=theta):
+                r = req(clearanceMm=0, toolRadiusMm=0, linkRadiusMm=0, dimensionToleranceMm=.2,
+                        obstacles=[{'x':40, 'y':-.2, 'radius':.1},
+                                   {'x':22*math.cos(theta), 'y':22*math.sin(theta), 'radius':.2}])
+                result = self.c.check(r, design)
+                self.confirm(r, design, result)
+                self.assertEqual(result['witness']['obstacle'], 1)
+
+    def test_sample_or_budget_cannot_issue_a_verdict(self):
+        r, d = self.case['request'], self.case['design']
+        r['budget'] = 1
+        result = self.c.check(r, d)
+        self.assertEqual(result['state'], 'unresolved')
+        self.assertEqual(result['work'], 1)
+        self.assertFalse(result['witness'])
+        self.assertGreater(result['remainingCells'], 0)
+
+
 if __name__=='__main__':unittest.main()

@@ -36,6 +36,25 @@ Start with **Sculpted loop**. Drag a cyan target point, then **Fit mechanism**. 
 
 The **Between 64 frames** example is an intentional counterexample: 64 nominal tool-point samples miss a 1 mm disk, but an interval check finds a collision between them. This diagnostic example explicitly excludes bars. The ordinary full-body mode checks six capsule-shaped bars and the tool.
 
+### Inspect a collision without running a fit
+
+```sh
+sweepforge check examples/between-frames-design.json --out between.json
+sweepforge export examples/between-frames-design.json --out between.zip
+```
+
+Open `offline.html` from the extracted ZIP. Choose **Jump to witness**,
+then **Focus obstacle**. The green point marks the center of the tool.
+Read its instantaneous nominal gap alongside the interval report.
+
+In a fresh check the 64 sampled frames miss by at least **0.748815 mm**.
+At **300.9375°** the nominal tool reaches the obstacle center. The
+interval proof succeeds in **eight work units** even after widening the
+dimension box to ±0.05 mm in Studio. An earlier search used all 8,000
+units at that tolerance without deciding. The [frozen demo](https://nazeeh111.github.io/Sweepforge/)
+retains the earlier witness at zero tolerance. Both phases lie in the
+overlap. [See the controls and exact proof conditions](docs/method.md#finding-and-checking-an-overlap).
+
 ## What makes the check different from playback
 
 Animation samples a motion. Sweepforge encloses entire angle intervals, retaining all admitted dimension values, and subdivides until it can establish separation, find a nominal interior collision witness, or refuse a verdict. It never turns a budget limit or touching geometry into a clear result.

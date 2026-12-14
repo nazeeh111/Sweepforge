@@ -215,6 +215,41 @@ class PortableBundleContract(unittest.TestCase):
         self.assertIn("Recomputed report differs", result.stderr)
         self.assertEqual(json.loads(result.stdout)["report"]["state"], "no_obstacles")
 
+    def test_modified_outputs_with_updated_digests_are_not_replayed_as_genuine(self):
+        from sweepforge.presets import examples
+
+        with zipfile.ZipFile(io.BytesIO(exports.build_bundle(examples()[1]))) as bundle:
+            original = {name:bundle.read(name) for name in bundle.namelist()}
+        page = original["offline.html"].decode()
+        self.assertIn('id="focus-obstacle"', page)
+        self.assertIn('id="witness"', page)
+        self.assertIn('step="any"', page)
+        for key in ("index", "design", "baseline", "path", "drawing", "html", "missing"):
+            with self.subTest(key=key):
+                files = dict(original)
+                values = json.loads(files["evidence.json"])
+                if key == "index":
+                    values["report"]["witness"]["obstacle"] = False
+                elif key == "design":
+                    values["design"]["z"][0] += 1
+                elif key == "baseline":
+                    values["baseline"]["minimumGapMm"] = 300
+                elif key == "path":
+                    values["poses"][0]["P"][0] += 1
+                elif key == "drawing":
+                    files["flat-patterns.svg"] = b"<svg/>"
+                elif key == "html":
+                    files["offline.html"] = b"<html>Clear</html>"
+                files["evidence.json"] = json.dumps(values).encode()
+                manifest = {name:hashlib.sha256(data).hexdigest() for name,data in files.items()
+                            if name != "SHA256SUMS.json"}
+                if key == "missing":
+                    del manifest["evidence.json"]
+                files["SHA256SUMS.json"] = json.dumps(manifest).encode()
+                result = self._run_verifier(files)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertRegex(result.stderr, "Recomputed .* differs|Incomplete checksum manifest")
+
     def test_package_symlink_source_is_refused(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -24,11 +24,54 @@ The fitting search uses ten deterministic starts and `max_nfev=500` per start, w
 
 Recheck after changing any request input or design dimension. The report binds a canonical input identity for exactly the normalized request and design. An earlier report does not transfer to an edited mechanism, a different tolerance, altered obstacles, or excluded components.
 
+## Finding and checking an overlap
+
+A wide tolerance box can overlap an obstacle even when all nominal
+positions in one sector are clear. Following that sector down to the
+smallest possible angles can exhaust the work limit before visiting a
+genuine overlap elsewhere.
+
+The checker evaluates 128 nominal phases. The even indices remain the
+original **64-frame** comparison. The midpoints are additional hints.
+If a sample has negative gap, the checker tries the deepest sampled
+candidate. It starts at half the spacing on each side and halves that
+width up to 17 times. At phase zero the interval starts at zero. A
+candidate is useful only if an outward interval enclosure proves
+strict interior overlap throughout the returned angular interval.
+Each interval pose and distance evaluation spends one work unit.
+The fixed 128-point scan is separate from that interval budget.
+
+An unsuccessful probe never removes a sector from the coverage queue.
+Ordinary subdivision visits all coarser angular sectors before refining
+one uncertain sector further. The report includes probe cells in
+`cells` and identifies their count separately in `probeCells`.
+The outward distance and radius bounds and inward witness endpoints
+use [adjacent floats](https://docs.python.org/3/library/math.html#math.nextafter).
+See [mpmath's interval context](https://mpmath.org/doc/current/contexts.html)
+for its experimental scope. The [Tight Inclusion study](https://continuous-collision-detection.github.io/tight_inclusion/)
+motivates testing missed contacts and refusals. Its linear primitive
+benchmark does not certify this nonlinear planar linkage.
+
+| Reproducible tool-only control | Minimum distance at the probes | Proof |
+|---|---:|---|
+| Default obstacle at frame 53.5, radius 1 mm | 0 mm | Strict nominal overlap in eight interval work units, including at ±2 mm tolerance |
+| Center at frame 53.25, radius 0.01 mm | 0.891192 mm | All 128 probes miss. Ordinary subdivision finds the overlap. |
+
+These are the included preset and the `WitnessSearch` controls in
+`tests/test_core.py`. A witness identifies one interfering interval.
+It need not be the earliest, deepest or only such interval.
+
 ## Portable evidence
 
 The ZIP exporter calls the production calculation again using the submitted request and design. It discards client-supplied reports, paths, and poses. It freezes normalized inputs and recomputed evidence, includes the actual package source and assets with the MIT license, and records a SHA-256 digest for each included file. SHA-256 is a file digest for detecting changes against a retained manifest; the included manifest is not a signature or proof of authenticity.
 
-Install the exact versions in `requirements.lock`, then run `python verifier.py` with Python 3.12 or later. The verifier reads its own bundle directory regardless of the working directory, checks file digests and dependency versions, imports the included calculation source, and recomputes the report from `request.json` and `design.json`. It fails if the report differs. Dependency installation needs a package source or a local wheel cache; recalculation itself uses no network.
+Install the exact versions in `requirements.lock`, then run `python verifier.py` with Python 3.12 or later. The verifier reads its own bundle directory regardless of the working directory, checks file digests and dependency versions, imports the included calculation source, and recomputes the report from `request.json` and `design.json`. It requires exact agreement on input fields, types and the report, including
+the collision inequality. Only numeric values of the illustrative path,
+poses, fit and sampled baseline allow an absolute difference up to
+`1e-9` in the recorded units for floating-point roundoff. The verifier
+also regenerates the expected file list, offline page, pattern metadata
+and drawings or refusal. Retain the original ZIP for comparison and run
+only trusted calculation source. Dependency installation needs a package source or a local wheel cache; recalculation itself uses no network.
 
 `offline.html` is self-contained original JavaScript. It independently evaluates the frozen nominal dimensions with the circle-intersection construction above, with a phase slider and playback. The displayed report is explicitly the exported evidence. Opening or playing the HTML does not recompute the interval clearance calculation. Run the Python verifier to do that.
 

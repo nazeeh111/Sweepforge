@@ -116,7 +116,7 @@ function draw(){
       line([p.A,p.B],'#526d65',Math.max(3,2*state.request.linkRadiusMm*v.scale));line([p.C,p.D],'#526d65',Math.max(3,2*state.request.linkRadiusMm*v.scale));
       for(const [a,b]of [['B','C'],['B','P'],['C','P']])line([p[a],p[b]],'#c77549',Math.max(3,2*state.request.linkRadiusMm*v.scale));
       for(const k of ['A','B','C','D']){circle(p[k],2.1,'#fbfcf8','#526d65');const a=s(p[k]);ctx.font='10px ui-monospace,monospace';ctx.fillStyle='#526d65';ctx.fillText(k,a[0]+8,a[1]+4);}
-      circle(p.P,Math.max(2,state.request.toolRadiusMm),'#c77549','#9b4b2c');const a=s(p.P);ctx.fillStyle='#a35832';ctx.font='10px ui-monospace,monospace';ctx.fillText('TOOL',a[0]+8,a[1]+4);
+      if(state.request.toolRadiusMm)circle(p.P,state.request.toolRadiusMm,'#c7754966','#9b4b2c');circle(p.P,4/v.scale,'#b35425','#74341c');const a=s(p.P);ctx.fillStyle='#a35832';ctx.font='10px ui-monospace,monospace';ctx.fillText('TOOL',a[0]+8,a[1]+4);
     } else {ctx.fillStyle='#ab413b';ctx.font='13px sans-serif';ctx.fillText('These dimensions do not close at this phase.',20,25);}
   }
   if(state.stroke.length)line(state.stroke,'#137f89',3);
@@ -128,6 +128,14 @@ function renderResult(result){
   $('resultLabel').textContent={clear_under_model:'MODELED CLEARANCE',collision:'NOMINAL COLLISION WITNESS',unresolved:'UNRESOLVED · NO CLEAR VERDICT',no_obstacles:'NO CLEARANCE CLAIM'}[status]||status;
   $('resultTitle').textContent=title;
   $('resultText').textContent=status==='clear_under_model'?`Checked ${state.request.components==='all'?'six bar capsules and the tool':'the tool only'} against ${state.request.obstacles.length} obstacle(s), for the full revolution and declared dimension intervals. This is a geometric model, not physical validation.`:status==='collision'?'A bounded phase interval puts a nominal checked shape inside the forbidden region. Jump to the witness to inspect it.':status==='no_obstacles'?'Add a forbidden region to ask a clearance question. Path fitting and geometry are still calculated.':report.reason||'Tangency, uncertain geometry or the finite subdivision budget prevents a clear verdict.';
+  const witness=report.witness;
+  if(witness?.angleInterval){
+    const [lo,hi]=witness.angleInterval;
+    const part=witness.component==='tool'?'Tool':'Bar '+witness.component;
+    $('resultText').textContent=`${part} · obstacle ${witness.obstacle+1}. Nominal overlap confirmed from ${lo} to ${hi} rad. Other tolerance combinations may differ.`;
+  }else if(status==='unresolved'&&report.remainingCells){
+    $('resultText').textContent+=` · ${report.work}/${report.budget} work units. ${report.remainingCells} sectors remain. Inspect the tolerance and obstacle positions before rechecking.`;
+  }
   $('metrics').replaceChildren();
   const max=result.fit?.maxErrorMm;
   for(const [label,value]of [['PATH MAX ERROR',typeof max==='number'?max.toFixed(3)+' mm':'—'],['INTERVAL CELLS',String(report.cells??'—')]]){const d=document.createElement('div'),b=document.createElement('b');b.textContent=value;d.append(b,document.createTextNode(label));$('metrics').append(d);}
@@ -187,12 +195,12 @@ canvas.addEventListener('pointermove',event=>{
 });
 function endStroke(){if(state.drag==='draw'){try{state.request.target=resample(state.stroke);invalidate();notice('48 equal-phase points assigned. Fit a mechanism to the new path.');}catch(e){notice(e.message);}state.stroke=[];}state.drag=null;}
 canvas.addEventListener('pointerup',endStroke);canvas.addEventListener('pointercancel',()=>{state.drag=null;state.stroke=[];});
-$('editMode').onclick=()=>setMode('edit');$('drawMode').onclick=()=>setMode('draw');$('obstacleMode').onclick=()=>setMode('obstacle');$('addObstacle').onclick=()=>{setMode('obstacle');canvas.scrollIntoView({block:'center',behavior:'smooth'});canvas.focus();};
+$('editMode').onclick=()=>setMode('edit');$('drawMode').onclick=()=>setMode('draw');$('obstacleMode').onclick=()=>setMode('obstacle');$('addObstacle').onclick=()=>{setMode('obstacle');canvas.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});canvas.focus();};
 $('resetView').onclick=fitView;$('play').onclick=()=>{state.playing=!state.playing;$('play').textContent=state.playing?'Ⅱ':'▶';$('play').setAttribute('aria-label',state.playing?'Pause animation':'Play animation');};
 $('phase').oninput=()=>{state.phase=Number($('phase').value);state.playing=false;$('play').textContent='▶';$('play').setAttribute('aria-label','Play animation');$('phaseValue').textContent=state.phase.toFixed(1)+'°';};
 fields.forEach(k=>$(k).addEventListener('input',()=>{invalidate();try{state.request[k]=number($(k));}catch{}}));$('components').onchange=()=>{state.request.components=$('components').value;invalidate();};
 $('solve').onclick=()=>operation('solve');$('check').onclick=()=>operation('check');$('export').onclick=exportDesign;
-$('witness').onclick=()=>{const w=state.result?.report.witness;if(!w||!state.current)return;state.phase=(w.angleRad??(w.angleInterval?.reduce((a,b)=>a+b,0)/2)??0)*180/Math.PI;state.playing=false;$('phase').value=state.phase;$('phaseValue').textContent=state.phase.toFixed(2)+'°';$('play').textContent='▶';$('play').setAttribute('aria-label','Play animation');canvas.scrollIntoView({block:'center',behavior:'smooth'});};
+$('witness').onclick=()=>{const w=state.result?.report.witness;if(!w||!state.current)return;state.phase=(w.angleRad??(w.angleInterval?.reduce((a,b)=>a+b,0)/2)??0)*180/Math.PI;state.playing=false;$('phase').value=state.phase;$('phaseValue').textContent=state.phase.toFixed(8)+'°';$('play').textContent='▶';$('play').setAttribute('aria-label','Play animation');canvas.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});};
 $('saveRequest').onclick=()=>{try{download(JSON.stringify(request(),null,2)+'\n','sweepforge-request.json','application/json');}catch(e){notice(e.message);}};
 $('import').onclick=async()=>{
   const revision=state.revision;

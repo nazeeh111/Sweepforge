@@ -81,3 +81,16 @@ test('reduced motion starts paused and startup failure gives a recovery action',
   assert.equal(s.$('identity').textContent,'WORKSHOP NOT LOADED');
   assert.match(s.$('resultText').textContent,/server running, then reload/);
 });
+
+test('the real Studio jump stops playback at the unrounded nominal witness',async()=>{
+  const s=studio({reducedMotion:true});
+  const w={component:'tool',obstacle:0,angleRad:5.252350217720435,angleInterval:[5.249282256144665,5.255418179296205]};
+  s.result.report.witness=w;
+  s.context.fetch=async()=>({ok:true,json:async()=>s.result});
+  await s.operation('check');
+  assert.match(s.$('resultText').textContent,/Tool · obstacle 1/);
+  s.$('witness').onclick();
+  assert.equal(s.state.playing,false);
+  assert.ok(Math.abs(s.state.phase-300.9375)<1e-10);
+  assert.equal(s.$('phaseValue').textContent,'300.93750000°');
+});

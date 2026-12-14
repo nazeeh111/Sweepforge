@@ -1,6 +1,6 @@
 # A fitted path, a missed frame, a retained witness
 
-This is a real local workflow executed from current main `4925ccafeddf92682fe40f87dbae1aa4f40c5ecf`. The input is a bundled synthetic timed path, not a measured machine. The one-motor topology, fixed 80 mm ground span and positive circle-intersection branch stay unchanged.
+This is a real local workflow executed from recorded revision `4925ccafeddf92682fe40f87dbae1aa4f40c5ecf`. The input is a bundled synthetic timed path, not a measured machine. The one-motor topology, fixed 80 mm ground span and positive circle-intersection branch stay unchanged.
 
 ## Make the edit and fit it
 
@@ -18,11 +18,15 @@ sweepforge studio --port 6381
 
 A malformed pasted input retains the current result and export. Dimension edits invalidate it; restoring the input still requires a fresh check. The phase slider works by keyboard. Actual desktop and 390-pixel workbench routes were exercised with reduced motion. [Browser record](browser.json) · [actual fitted response](ui-fitted.json).
 
+Current source searches nominal intervals before subdividing the entire
+dimension box. A different valid interior witness can result. Replay the
+retained ZIP with its own source for the earlier result.
+
 ## Inspect the distinction
 
 All **64 nominal samples** miss the 1 mm obstacle. Their minimum gap is **+0.751081933720299 mm**. That is a sampled observation, not a clearance certificate.
 
-The interval checker reports **collision**, with a nominal tool witness near **302.4802878499031°**. Its stored upper bound on squared distance is strictly below the stored lower bound on expanded radius squared. [Full geometry and bounds](geometry.json) retain every exact report field and original source limits.
+The earlier interval checker reports **collision**, with a nominal tool witness near **302.4802878499031°**. Its stored upper bound on squared distance is strictly below the stored lower bound on expanded radius squared. [Full geometry and bounds](geometry.json) retain every exact report field and original source limits.
 
 The explanatory detail includes the two neighboring frames, zero-based indices 53 and 54 at 298.125° and 303.75°. Its separate diamond probe is halfway between them at 300.9375°; independent scalar circle closure places that nominal tool point 0.9958478037487493 mm inside the disk. The red circle is the actual stored interval witness, not that midpoint probe. No sampled curve or picture substitutes for the interval calculation.
 

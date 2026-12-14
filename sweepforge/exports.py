@@ -113,73 +113,38 @@ def flat_patterns(request: dict, design: dict) -> dict:
             "dxf": ("\n".join(dxf) + "\n").encode()}
 
 
-_PLAYBACK_JS = r"""
-const frozen=JSON.parse(document.getElementById('frozen').textContent);
-const req=frozen.request, design=frozen.design;
-const [r,p,q,u,v,phase,yaw,ox,oy]=design.z, g=design.groundMm;
-const cv=document.getElementById('scene'), cx=cv.getContext('2d');
-function pose(angle){
- const theta=angle+phase, A=[0,0], D=[g,0], B=[r*Math.cos(theta),r*Math.sin(theta)];
- const dx=D[0]-B[0],dy=D[1]-B[1],d=Math.hypot(dx,dy);
- if(!(d>0))throw Error('Degenerate pose');
- const a=(p*p-q*q+d*d)/(2*d),h2=p*p-a*a;
- if(!(h2>0))throw Error('Assembly branch is not strictly closed');
- const h=Math.sqrt(h2),ex=dx/d,ey=dy/d,C=[B[0]+a*ex-h*ey,B[1]+a*ey+h*ex];
- const tx=(C[0]-B[0])/p,ty=(C[1]-B[1])/p,P=[B[0]+u*tx-v*ty,B[1]+u*ty+v*tx];
- const cs=Math.cos(yaw),sn=Math.sin(yaw);
- return Object.fromEntries(Object.entries({A,B,C,D,P}).map(([k,[x,y]])=>[k,[ox+cs*x-sn*y,oy+sn*x+cs*y]]));
-}
-const controls=['AB','BC','CD','BP','CP','AD'];
-let cloud=[...req.target], path=[];
-try{for(let i=0;i<=720;i++){let f=pose(i*Math.PI/360);path.push(f.P);cloud.push(...Object.values(f));}}
-catch(err){document.getElementById('playback-message').textContent='Playback unavailable: '+err.message;}
-for(const o of req.obstacles){cloud.push([o.x-o.radius,o.y-o.radius],[o.x+o.radius,o.y+o.radius]);}
-const margin=5+Math.max(req.linkRadiusMm,req.toolRadiusMm);
-const xs=cloud.map(x=>x[0]),ys=cloud.map(x=>x[1]);
-const minx=Math.min(...xs)-margin,maxx=Math.max(...xs)+margin,miny=Math.min(...ys)-margin,maxy=Math.max(...ys)+margin;
-const scale=Math.min((cv.width-40)/(maxx-minx),(cv.height-40)/(maxy-miny));
-function drawLine(points,color,width=1){cx.strokeStyle=color;cx.lineWidth=width;cx.beginPath();points.forEach(([x,y],i)=>i?cx.lineTo(x,y):cx.moveTo(x,y));cx.stroke();}
-function draw(){
- cx.setTransform(1,0,0,1,0,0);cx.clearRect(0,0,cv.width,cv.height);
- cx.setTransform(scale,0,0,-scale,20-minx*scale,cv.height-20+miny*scale);
- drawLine(req.target.concat([req.target[0]]),'#557e91',1/scale);drawLine(path,'#e6b365',1/scale);
- for(const o of req.obstacles){cx.fillStyle='#da6f7777';cx.beginPath();cx.arc(o.x,o.y,o.radius,0,Math.PI*2);cx.fill();}
- const angle=Number(document.getElementById('phase').value)*Math.PI/180;
- try{const f=pose(angle);
-  for(const name of controls){cx.lineCap='round';drawLine([f[name[0]],f[name[1]]],name==='AD'?'#6c7682':'#eae1cb',2*req.linkRadiusMm);}
-  for(const key of ['A','B','C','D']){cx.fillStyle='#111b27';cx.beginPath();cx.arc(...f[key],1.5/scale,0,Math.PI*2);cx.fill();}
-  cx.fillStyle='#7febc5';cx.beginPath();cx.arc(...f.P,req.toolRadiusMm,0,Math.PI*2);cx.fill();
- }catch(err){document.getElementById('playback-message').textContent='Playback unavailable: '+err.message;}
- document.getElementById('phase-value').textContent=(angle*180/Math.PI).toFixed(1)+' degrees';
-}
-let playing=false,last=0;
-document.getElementById('play').onclick=()=>{playing=!playing;document.getElementById('play').textContent=playing?'Pause':'Play';last=0;};
-document.getElementById('phase').oninput=draw;
-function animate(now){if(playing){if(last){const slider=document.getElementById('phase');slider.value=(Number(slider.value)+(now-last)*0.03)%360;draw();}last=now;}requestAnimationFrame(animate);}
-draw();requestAnimationFrame(animate);
-"""
-
-
 def offline_html(result: dict) -> bytes:
     """Standalone playback independently derives poses from frozen dimensions.
 
     Playback is nominal illustration. Only Python replay recomputes bounds.
     """
-    frozen = json.dumps({"request": result["request"], "design": result["design"]},
+    playback = (Path(__file__).parent / "assets/playback.js").read_text(encoding="utf-8")
+    witness = result["report"]["witness"]
+    frozen = json.dumps({"request": result["request"], "design": result["design"], "witness": witness},
                         sort_keys=True, allow_nan=False).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
     report = html.escape(json.dumps(result["report"], sort_keys=True, indent=2, allow_nan=False))
     checked = ("All six capsule bars and the tool disk" if result["request"]["components"] == "all"
                else "Tool disk only; bars are drawn for context and excluded from the check")
+    tools = ('<button id="witness">Jump to witness</button>'
+             '<button id="focus-obstacle" aria-pressed="false">Focus obstacle</button>'
+             if witness else '')
+    headline = {"collision":"Nominal collision", "clear_under_model":"Clear under the declared model",
+                "unresolved":"Unresolved", "no_obstacles":"No obstacles supplied"}[result["report"]["state"]]
     return f'''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sweepforge frozen mechanism playback</title>
-<style>body{{background:#111b27;color:#eae1cb;font:16px system-ui;max-width:1100px;margin:30px auto;padding:0 20px}}canvas{{width:100%;background:#182637;border-radius:12px}}button{{padding:8px 22px}}input{{width:65%}}pre{{white-space:pre-wrap;overflow-wrap:anywhere;background:#182637;padding:20px}}.note{{color:#afd4de}}</style>
-<h1>Sweepforge frozen mechanism</h1><p class="note">Offline nominal playback. Exported evidence below is a saved result, not a new clearance check. Recompute with the included verifier.py.</p><p>Checked scope: {checked}.</p>
+<style>body{{background:#111b27;color:#eae1cb;font:16px system-ui;max-width:1100px;margin:30px auto;padding:0 20px}}canvas{{width:100%;background:#182637;border-radius:12px}}button{{background:#c7efe3;color:#102e31;border:1px solid transparent;border-radius:6px;padding:11px 16px;font:inherit;font-weight:600;cursor:pointer}}button[aria-pressed=true]{{background:#fcc779}}:focus-visible{{outline:3px solid #f5c573;outline-offset:4px}}.transport{{display:flex;align-items:center;gap:12px;flex-wrap:wrap}}input{{min-width:130px;flex:1}}output,#inspection{{font-family:ui-monospace,monospace}}#inspection{{color:#f5c573}}h1{{font-size:clamp(24px,4vw,40px)}}pre{{white-space:pre-wrap;overflow-wrap:anywhere;background:#182637;padding:20px}}.note{{color:#afd4de}}</style>
+<h1>Sweepforge · {headline}</h1><p class="note">Offline nominal playback. Exported evidence below is a saved result, not a new clearance check. Recompute with the included verifier.py.</p><p>Checked scope: {checked}.</p>
 <canvas id="scene" width="1100" height="580" aria-label="Frozen planar mechanism"></canvas>
-<p><button id="play">Play</button> <input id="phase" type="range" min="0" max="360" step="0.1" value="0" aria-label="Crank phase"> <span id="phase-value"></span></p><p id="playback-message">One uniformly timed revolution; target points are ordered phase samples. Gold: nominal tool path. Blue: requested path. Pink: fixed obstacles.</p>
+<p class="transport"><button id="play">Play</button>
+<input id="phase" type="range" min="0" max="360" step="any" value="0" aria-label="Crank phase in degrees">
+<span id="phase-value"></span>{tools}</p>
+<p id="inspection"></p><p id="playback-message">One uniformly timed revolution. Gold traces the nominal tool path.
+Blue shows the requested path. Pink marks obstacles and any clearance margin. The green marker locates the tool center.
+A negative nominal gap indicates overlap at the displayed phase. Playback values are illustrative.</p>
 <h2>Exported report</h2><pre>{report}</pre><h2>Recompute</h2><pre>python -m pip install -r requirements.lock
 python verifier.py</pre><p>Python 3.12 or later. Dependency installation requires access to a package source or a local wheel cache. Recalculation and playback use no network. SHA256SUMS.json detects changes against its included manifest; it is not an authenticity signature.</p>
 <p>Only the declared planar capsule/disk geometry and tolerance model are covered. Loads, materials, joint layering, own-link contact, compliance, fabrication, and physical safety are not checked. See fabrication.json before using any drawing.</p>
-<script id="frozen" type="application/json">{frozen}</script><script>{_PLAYBACK_JS}</script></html>'''.encode()
+<script id="frozen" type="application/json">{frozen}</script><script>{playback}</script></html>'''.encode()
 
 
 _VERIFIER = r'''#!/usr/bin/env python3
@@ -190,11 +155,38 @@ import importlib.metadata
 import json
 import sys
 
+def unique(fields):
+    value = dict(fields)
+    if len(value) != len(fields):
+        raise SystemExit("Repeated JSON field")
+    return value
+
+def same(expected, claimed, approximate=False):
+    if type(claimed) is not type(expected):
+        return False
+    if isinstance(expected, dict):
+        return expected.keys() == claimed.keys() and all(
+            same(v, claimed[k], approximate) for k, v in expected.items())
+    if isinstance(expected, list):
+        return len(expected) == len(claimed) and all(
+            same(a, b, approximate) for a, b in zip(expected, claimed, strict=True))
+    if approximate and isinstance(expected, float):
+        return abs(expected - claimed) <= 1e-9
+    return expected == claimed
+
 def main():
     if sys.version_info < (3, 12):
         raise SystemExit("Python 3.12 or later is required")
     base = Path(__file__).resolve().parent
-    manifest = json.loads((base / "SHA256SUMS.json").read_text())
+    def read(name):
+        return json.loads((base / name).read_bytes(), object_pairs_hook=unique)
+
+    manifest = read("SHA256SUMS.json")
+    required = {"request.json", "design.json", "evidence.json", "fabrication.json",
+                "offline.html", "verifier.py", "requirements.lock", "README.txt", "source/LICENSE"}
+    required.update("source/sweepforge/" + name for name in ("__init__.py", "core.py", "exports.py"))
+    if type(manifest) is not dict or not required.issubset(manifest):
+        raise SystemExit("Incomplete checksum manifest")
     for name, expected in manifest.items():
         relative = Path(name)
         if relative.is_absolute() or ".." in relative.parts or "\\" in name:
@@ -202,7 +194,7 @@ def main():
         target = base / relative
         if target.is_symlink() or not target.resolve().is_relative_to(base):
             raise SystemExit("Manifest path escapes bundle")
-        if hashlib.sha256(target.read_bytes()).hexdigest() != expected:
+        if not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest() != expected:
             raise SystemExit("Checksum mismatch: " + name)
     for name, version in {"numpy": "2.3.5", "scipy": "1.18.1", "mpmath": "1.3.0"}.items():
         try:
@@ -213,14 +205,26 @@ def main():
             raise SystemExit("Dependency version mismatch: " + name + "=" + found + "; expected " + version)
     sys.path.insert(0, str(base / "source"))
     from sweepforge.core import analyze
-    request = json.loads((base / "request.json").read_text())
-    design = json.loads((base / "design.json").read_text())
-    claimed = json.loads((base / "evidence.json").read_text())
-    actual = analyze({"request": request, "design": design}, fit=False)
+    from sweepforge.exports import _bundle_files
+
+    claimed = read("evidence.json")
+    actual = analyze({"request": read("request.json"), "design": read("design.json")}, fit=False)
     print(json.dumps(actual, sort_keys=True, indent=2, allow_nan=False))
-    if actual["report"] != claimed["report"]:
-        raise SystemExit("Recomputed report differs from exported evidence")
-    print("Recomputed report matches. Checksums do not establish authenticity.", file=sys.stderr)
+    if type(claimed) is not dict or claimed.keys() != actual.keys():
+        raise SystemExit("Incomplete or unexpected evidence fields")
+    # The verdict, witness and inputs must agree exactly, including numeric
+    # types. Only derived, nominal floating-point values allow roundoff.
+    for key, value in actual.items():
+        if not same(value, claimed[key], key in ("poses", "path", "fit", "baseline")):
+            raise SystemExit("Recomputed " + key + " differs from exported evidence")
+    files = _bundle_files(actual)
+    if manifest.keys() != files.keys():
+        raise SystemExit("Generated files differ from checksum manifest")
+    for name, contents in files.items():
+        if name != "evidence.json" and hashlib.sha256(contents).hexdigest() != manifest[name]:
+            raise SystemExit("Recomputed artifact differs: " + name)
+    print("Recomputed report matches. Checked inputs, nominal evidence and generated files. "
+          "Checksums do not establish authenticity.", file=sys.stderr)
 
 if __name__ == "__main__":
     main()
@@ -252,14 +256,7 @@ def _package_files() -> dict[str, bytes]:
     return files
 
 
-def build_bundle(payload: dict) -> bytes:
-    """Freeze inputs and freshly recomputed evidence into a portable ZIP.
-
-    Client reports, paths and poses are intentionally excluded from the input.
-    """
-    if not isinstance(payload, dict) or "request" not in payload or "design" not in payload:
-        raise ValueError("Export requires request and design")
-    result = analyze({"request": payload["request"], "design": payload["design"]}, fit=False)
+def _bundle_files(result: dict) -> dict[str, bytes]:
     # Deep-freeze plain JSON before deriving any exported views.
     result = json.loads(_json(result))
     drawings = flat_patterns(result["request"], result["design"])
@@ -282,6 +279,18 @@ def build_bundle(payload: dict) -> bytes:
     else:
         files["fabrication.txt"] = ("Drawing refused: " + drawings["metadata"]["reason"] +
                                     "\n" + drawings["metadata"]["limits"] + "\n").encode()
+    return files
+
+
+def build_bundle(payload: dict) -> bytes:
+    """Freeze inputs and freshly recomputed evidence into a portable ZIP.
+
+    Client reports, paths and poses are intentionally excluded from the input.
+    """
+    if not isinstance(payload, dict) or "request" not in payload or "design" not in payload:
+        raise ValueError("Export requires request and design")
+    result = analyze({"request": payload["request"], "design": payload["design"]}, fit=False)
+    files = _bundle_files(result)
     files["SHA256SUMS.json"] = _json({name: hashlib.sha256(data).hexdigest() for name, data in sorted(files.items())})
     output = io.BytesIO()
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
